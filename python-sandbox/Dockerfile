@@ -3,8 +3,8 @@ FROM python:3.11-slim AS builder
 
 ENV PYTHONDONTWRITEBYTECODE=1
 ENV PYTHONUNBUFFERED=1
-ENV CFLAGS="-O3 -mavx2"
-ENV CXXFLAGS="-O3 -mavx2"
+ENV CFLAGS="-O3"
+ENV CXXFLAGS="-O3"
 
 WORKDIR /build
 
@@ -57,9 +57,15 @@ RUN python merge_fonts.py fonts/SandboxFont.ttf fonts/Outfit-Regular.ttf fonts/N
 # Stage 3: Runtime
 FROM python:3.11-slim
 
-ENV PYTHONDONTWRITEBYTECODE=1
-ENV PYTHONUNBUFFERED=1
-ENV PATH="/opt/venv/bin:$PATH"
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PATH="/opt/venv/bin:$PATH" \
+    OMP_NUM_THREADS=1 \
+    OPENBLAS_NUM_THREADS=1 \
+    MKL_NUM_THREADS=1 \
+    VECLIB_MAXIMUM_THREADS=1 \
+    NUMEXPR_NUM_THREADS=1 \
+    MALLOC_ARENA_MAX=2
 
 # Create a non-root user
 RUN useradd -m -s /bin/bash sandboxuser
@@ -81,8 +87,8 @@ COPY --from=builder /opt/venv /opt/venv
 # Copy custom fonts to matplotlib's internal font directory
 RUN cp /usr/share/fonts/truetype/custom/*.ttf $(python -c "import os, matplotlib; print(os.path.join(os.path.dirname(matplotlib.matplotlib_fname()), 'fonts', 'ttf'))")
 
-# Create matplotlib config directory for sandboxuser
-RUN mkdir -p /home/sandboxuser/.matplotlib && chown -R sandboxuser:sandboxuser /home/sandboxuser/.matplotlib
+# Create read-only matplotlib template directory (owned by root, readable by sandboxuser)
+RUN mkdir -p /home/sandboxuser/.matplotlib
 
 # Configure default fonts via matplotlibrc and prebuild matplotlib cache
 # This layer is run before application code copy so it is cached in GHA when code changes
@@ -91,15 +97,16 @@ RUN echo "font.family: sans-serif" > /home/sandboxuser/.matplotlib/matplotlibrc 
     echo "axes.unicode_minus: False" >> /home/sandboxuser/.matplotlib/matplotlibrc && \
     python -c "import matplotlib; import shutil; shutil.rmtree(matplotlib.get_cachedir(), ignore_errors=True)" && \
     MPLCONFIGDIR=/home/sandboxuser/.matplotlib python -c "import matplotlib.pyplot" && \
-    chown -R sandboxuser:sandboxuser /home/sandboxuser/.matplotlib
+    chmod -R a+rX /home/sandboxuser/.matplotlib
 
 WORKDIR /app
 
-# Copy ephemerides as an independent layer
-COPY --from=ephemeris_downloader --chown=sandboxuser:sandboxuser /ephemeris/de440.bsp /ephemeris/de421.bsp /app/
+# Copy ephemerides as an independent read-only layer (owned by root)
+COPY --from=ephemeris_downloader /ephemeris/de440.bsp /ephemeris/de421.bsp /app/
 
-# Copy application code
-COPY --chown=sandboxuser:sandboxuser app/ /app/
+# Copy application code (owned by root so sandboxuser cannot modify server/runner code)
+COPY app/ /app/
+RUN chmod -R a+rX /app
 
 # Switch to the non-root user
 USER sandboxuser

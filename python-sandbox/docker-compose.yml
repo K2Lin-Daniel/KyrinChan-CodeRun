@@ -11,16 +11,18 @@ services:
     # 4. Docker container limits (pids, memory, cpus, read_only, drop capabilities)
     # 5. Network isolation (internal network)
 
-    # Restrict container capabilities
+    # Restrict container capabilities and privilege escalation
     cap_drop:
       - ALL
+    security_opt:
+      - no-new-privileges:true
 
     # Read-only root filesystem to prevent tampering
     read_only: true
 
-    # Provide a temporary writable filesystem for the app to write temp code files
+    # Provide a bounded, non-executable temporary writable filesystem for run directories
     tmpfs:
-      - /tmp
+      - /tmp:rw,noexec,nosuid,nodev,size=128m
 
     # Limit container resources
     deploy:
