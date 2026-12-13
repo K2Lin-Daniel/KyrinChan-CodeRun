@@ -6,8 +6,8 @@ services:
 
     # 5-level protection:
     # 1. Non-root user (configured in Dockerfile)
-    # 2. Linux Resource Limit (configured in main.py via resource module)
-    # 3. Python subprocess isolation (configured in main.py)
+    # 2. Linux Resource Limit (configured in runner.py via resource module)
+    # 3. Python subprocess isolation (configured in execute.py)
     # 4. Docker container limits (pids, memory, cpus, read_only, drop capabilities)
     # 5. Network isolation (internal network)
 
@@ -25,6 +25,11 @@ services:
       - /tmp:rw,noexec,nosuid,nodev,size=128m
 
     # Limit container resources
+    environment:
+      MAX_MEMORY_LIMIT_MB: "384"
+      MAX_CONCURRENT_EXECUTIONS: "2"
+      MAX_QUEUED_EXECUTIONS: "8"
+      SANDBOX_RLIMIT_NPROC: "32"
     deploy:
       resources:
         limits:
